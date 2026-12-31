@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rose of Words</title>
+<style>html,body{margin:0;height:100%;background:#04030a;overflow:hidden}canvas{display:block;width:100vw;height:100vh;cursor:pointer}</style>
+</head><body><canvas id="c"></canvas>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+const WORDS=['i love you','te amo','mahal kita',"je t'aime",'ti amo','ich liebe dich','σ\'αγαπώ','тебя люблю','사랑해','愛してる','我爱你','ฉันรักเธอ','jag älskar dig','gihigugma tika'];
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+
+function sprite(word,color,back){
+  const s=document.createElement('canvas');s.width=160;s.height=40;const c=s.getContext('2d');
+  if(back){c.fillStyle=back;c.beginPath();c.ellipse(80,20,80,20,0,0,7);c.fill();}
+  c.font='bold 25px "Courier New",monospace';c.textAlign='center';c.textBaseline='middle';
+  c.shadowColor=color;c.shadowBlur=6;c.fillStyle=color;c.fillText(word,80,21,154);return s;
+}
+const set=(cols,back)=>cols.map(col=>WORDS.map(w=>sprite(w,col,back)));
+const RED=set(['#ff5568','#ff3b50','#ff9aa4','#ff3048','#ffd27a']);
+const GREEN=set(['#35d063','#1fa34a','#74f095'],'rgba(2,40,16,.82)');
+const SKIN=set(['#ffc9a3','#eda87e','#ffdcc2'],'rgba(82,40,24,.88)');
+const DIM=set(['#4a1020','#2a1030','#10301c']);
+
+const tiles=[];
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const unit=a=>{const l=Math.hypot(...a)||1;return[a[0]/l,a[1]/l,a[2]/l]};
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+// p: position, u: reading direction, v: down direction
+function add(p,u,v,w,set,ci,part){
+  if(u[0]<0){u=u.map(x=>-x);}
+  if(v[1]<0){v=v.map(x=>-x);}
+  tiles.push({p,u,v,w,img:set[ci][rnd()*WORDS.length|0],part,
+    from:[(rnd()-.5)*700,(rnd()-.5)*900,(rnd()-.5)*700],delay:rnd()*.8+(part==='hand'?0:part==='stem'?.5:1.2)});
+}
+
+// ---- petals: cup-shaped, y negative is up
+const quads=[];
+function petal(angle,r,h,span,flare,base,layer){
+  const at=(q,t)=>{ // q: base->rim, t: side -1..1
+    const wide=Math.pow(Math.sin(Math.PI*(.12+.72*q)),.6);
+    const th=angle+t*span/2*wide;
+    const rr=6+r*Math.pow(Math.sin(q*Math.PI/2),.8)+flare*Math.pow(q,5)-t*t*3;
+    const y=base-h*q+Math.pow(Math.abs(t),3)*h*.3*q*q+Math.max(0,flare)*.55*Math.pow(q,6);
+    return[Math.cos(th)*rr,y,Math.sin(th)*rr];
+  };
+  const N=8,M=8;
+  for(let i=0;i<N;i++)for(let j=0;j<M;j++){
+    const q0=i/N,q1=(i+1)/N,t0=-1+2*j/M,t1=-1+2*(j+1)/M;
+    quads.push({pts:[at(q0,t0),at(q0,t1),at(q1,t1),at(q1,t0)],
+      light:8+q1*q1*30+(layer%2)*6,rim:i===N-1,left:j===0,right:j===M-1,delay:1+rnd()*.8});
+  }
+  for(let i=1;i<N;i++){
+    const q=i/N, width=span*(r*Math.sin(q*1.57)+8), n=Math.max(1,Math.round(width/34));
+    for(let j=0;j<n;j++){
+      const t=(-1+2*(j+.5)/n)*.82, p=at(q,t);
+      add(p,unit(sub(at(q,t+.06),at(q,t-.06))),unit(sub(at(q-.04,t),at(q+.04,t))),
+          Math.min(34,width/n*.95),RED,rnd()<.07?4:(i>N-3?2:rnd()*2|0),'head');
+    }
+  }
+}
+for(let i=0;i<3;i++)petal(i*2.09+.3,19,92,2.7,-7,-158,i);
+for(let i=0;i<3;i++)petal(i*2.09+1.4,33,90,2.5,-4,-156,i+1);
+for(let i=0;i<4;i++)petal(i*1.571+.5,50,84,2.0,6,-153,i);
+for(let i=0;i<5;i++)petal(i*1.257+1.1,68,74,1.65,22,-150,i+1);
+for(let i=0;i<5;i++)petal(i*1.257+.45,82,54,1.55,34,-147,i);
+
+// ---- tubes (stem, fingers, arm)
+function bez(P,t){const m=1-t;return[0,1,2].map(k=>m*m*m*P[0][k]+3*m*m*t*P[1][k]+3*m*t*t*P[2][k]+t*t*t*P[3][k]);}
+function tube(P,r0,r1,set,ci,part,w){
+  let len=0,q=P[0];for(let i=1;i<=20;i++){const p=bez(P,i/20);len+=Math.hypot(...sub(p,q));q=p;}
+  const n=Math.ceil(len/(w*.36));
+  for(let i=0;i<=n;i++){
+    const t=i/n,c=bez(P,t),d=unit(sub(bez(P,Math.min(1,t+.02)),bez(P,Math.max(0,t-.02))));
+    const a=unit(cross(d,Math.abs(d[2])<.9?[0,0,1]:[1,0,0])),b=cross(d,a);
+    let r=r0+(r1-r0)*t; if(i===n||i===0)r*=.6;
+    const m=Math.max(4,Math.round(6.283*r/(w*.62)));
+    for(let j=0;j<m;j++){
+      const th=(j+(i%2)*.5)/m*6.283, nv=[0,1,2].map(k=>a[k]*Math.cos(th)+b[k]*Math.sin(th));
+      const p=c.map((x,k)=>x+nv[k]*r);
+      add(p,d,unit(cross(d,nv)),w,set,ci===null?(rnd()*set.length|0):ci,part);
+    }
+  }
+}
+tube([[0,-150,0],[-12,-20,0],[8,120,0],[6,285,0]],6,6,GREEN,1,'stem',20);
+// sepals and leaves
+function leaf(base,dir,len,wid,part,droop){
+  const d=unit(dir),side=unit(cross(d,[0,.25,1]));
+  const at=(s,t)=>base.map((x,k)=>x+d[k]*len*s+side[k]*t*wid*Math.sin(Math.PI*Math.pow(s,.8))+(k===1?droop*s*s:0));
+  const rows=len/13|0;
+  for(let i=1;i<rows;i++){
+    const s=i/rows,n=Math.max(1,Math.round(2*wid*Math.sin(Math.PI*Math.pow(s,.8))/22));
+    for(let j=0;j<n;j++){const t=-1+2*(j+.5)/n;
+      add(at(s,t),d,side,24,GREEN,Math.abs(t)<.2?2:(rnd()<.5?0:1),part);}
+  }
+}
+for(let i=0;i<5;i++){const a=i*1.256+.6;leaf([0,-150,0],[Math.cos(a),.55,Math.sin(a)],70,12,'head',12);}
+leaf([-4,-20,0],[-1,-.35,.2],130,38,'stem',26);
+leaf([1,-65,0],[1,-.45,-.1],120,34,'stem',24);
+// hand
+[[118,15],[147,15],[176,14],[203,12]].forEach(([y,r])=>{
+  tube([[38,y+10,-14],[-8,y+2,-34],[-42,y,6],[-16,y,28]],r,r*.85,SKIN,null,'hand',19);
+  tube([[-16,y,28],[2,y,36],[18,y+2,30],[30,y+4,20]],r*.85,r*.8,SKIN,null,'hand',19);
+});
+tube([[60,185,-4],[58,135,30],[30,100,38],[-4,96,24]],25,11,SKIN,0,'hand',19);
+tube([[36,128,-8],[48,160,-10],[58,190,-6],[72,214,0]],32,36,SKIN,1,'hand',22);
+tube([[28,190,-4],[50,205,0],[66,215,0],[80,230,0]],24,32,SKIN,1,'hand',22);
+tube([[68,208,0],[108,265,0],[155,330,0],[205,420,0]],33,46,SKIN,null,'hand',24);
+
+// ---- background and rain
+const bg=Array.from({length:110},()=>({x:rnd(),y:rnd(),s:.4+rnd()*.6,v:.006+rnd()*.016,r:(rnd()-.5)*1.6,img:DIM[rnd()*3|0][rnd()*WORDS.length|0]}));
+const rain=Array.from({length:70},()=>({x:rnd(),y:rnd(),v:.25+rnd()*.35}));
+let W,H,D,start=performance.now();
+function size(){D=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D;}
+addEventListener('resize',size);size();
+cv.onclick=()=>start=performance.now();
+
+function frame(now){
+  const time=(now-start)/1000;
+  g.setTransform(D,0,0,D,0,0);g.globalAlpha=1;g.fillStyle='#04030a';g.fillRect(0,0,W,H);
+  for(const b of bg){
+    g.setTransform(D,0,0,D,b.x*W,((b.y+time*b.v)%1.1-.05)*H);g.rotate(b.r);g.globalAlpha=.65;
+    g.drawImage(b.img,-50*b.s,-12*b.s,100*b.s,25*b.s);
+  }
+  g.setTransform(D,0,0,D,0,0);g.globalAlpha=1;
+  const glow=g.createRadialGradient(W/2,H*.33,0,W/2,H*.33,Math.min(W,H)*.6);
+  glow.addColorStop(0,'rgba(255,20,60,.22)');glow.addColorStop(1,'rgba(255,20,60,0)');
+  g.fillStyle=glow;g.fillRect(0,0,W,H);
+
+  const S=Math.min(W/400,H/640), yaw=Math.sin(time*.55)*.6, spin=time*.35;
+  const c=Math.cos(yaw),s=Math.sin(yaw),cs=Math.cos(spin),ss=Math.sin(spin);
+  const tip=-.78,ct=Math.cos(tip),st=Math.sin(tip);
+  const turn=(p,head)=>{
+    let[x,y,z]=p;
+    if(head){ // rose head spins and leans toward the viewer
+      [x,z]=[x*cs-z*ss,x*ss+z*cs];
+      const yy=y+170;[y,z]=[yy*ct-z*st-170,yy*st+z*ct];
+    }
+    return[x*c-z*s,y,x*s+z*c];
+  };
+  const dirTurn=(d,head)=>{
+    let[x,y,z]=d;
+    if(head){[x,z]=[x*cs-z*ss,x*ss+z*cs];[y,z]=[y*ct-z*st,y*st+z*ct];}
+    return[x*c-z*s,y,x*s+z*c];
+  };
+  const list=[];
+  for(const t of tiles){
+    const head=t.part==='head';
+    let p=turn(t.p,head),u=dirTurn(t.u,head),v=dirTurn(t.v,head);
+    const k=Math.max(0,Math.min(1,(time-t.delay)/1.6)),e=1-Math.pow(1-k,3);
+    if(k===0)continue;
+    p=p.map((x,i)=>x*e+t.from[i]*(1-e));
+    if(u[0]<0)u=u.map(x=>-x);
+    if(v[1]<0)v=v.map(x=>-x);
+    list.push({p,u,v,t,e});
+  }
+  for(const q of quads){
+    const k=Math.max(0,Math.min(1,(time-q.delay)/1.4));
+    if(k===0)continue;
+    const pts=q.pts.map(x=>turn(x,true));
+    list.push({q,pts,e:k,p:[0,0,(pts[0][2]+pts[1][2]+pts[2][2]+pts[3][2])/4-2]});
+  }
+  list.sort((a,b)=>a.p[2]-b.p[2]); // far first, +z is near
+  for(const {p,u,v,t,e,q,pts} of list){
+    if(q){
+      const xy=pts.map(a=>{const k=S*900/(900-a[2]);return[W/2+a[0]*k,H*.5+(a[1]-25)*k]});
+      const l=q.light+p[2]*.09;
+      g.setTransform(D,0,0,D,0,0);g.globalAlpha=e;
+      g.fillStyle=g.strokeStyle=`hsl(350,92%,${l}%)`;g.lineWidth=.8;
+      g.beginPath();xy.forEach((a,i)=>i?g.lineTo(...a):g.moveTo(...a));g.closePath();g.fill();g.stroke();
+      g.strokeStyle='#ff7686';g.lineWidth=1.8;g.beginPath();
+      for(const[on,a,b]of[[q.rim,2,3],[q.left,0,3],[q.right,1,2]])if(on){g.moveTo(...xy[a]);g.lineTo(...xy[b]);}
+      g.stroke();
+      continue;
+    }
+    const f=900/(900-p[2]),k=S*f;
+    let ux=u[0],uy=u[1],vx=v[0],vy=v[1];
+    // keep words readable when a surface is seen edge-on
+    if(Math.hypot(ux,uy)<.45){ux=.75;uy*=.5;}
+    if(Math.abs(ux*vy-uy*vx)<.3){const l=Math.hypot(ux,uy);vx=-uy/l*.55;vy=ux/l*.55;if(vy<0){vx=-vx;vy=-vy;}}
+    g.setTransform(D*ux*k,D*uy*k,D*vx*k,D*vy*k,D*(W/2+p[0]*k),D*(H*.5+(p[1]-25)*k));
+    g.globalAlpha=Math.max(.35,Math.min(1,.78+p[2]/240))*e;
+    g.drawImage(t.img,-t.w*.62,-t.w*.17,t.w*1.24,t.w*.34);
+  }
+  g.setTransform(D,0,0,D,0,0);g.globalAlpha=.3;g.strokeStyle='#8fb4ff';g.lineWidth=1;g.beginPath();
+  for(const r of rain){const x=r.x*W,y=((r.y+time*r.v)%1)*H;g.moveTo(x,y);g.lineTo(x-3,y+16);}
+  g.stroke();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script></body></html>
